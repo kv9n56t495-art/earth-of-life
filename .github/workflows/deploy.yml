@@ -24,6 +24,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Add data from the data branch
+        run: |
+          mkdir -p public/data
+          if git fetch --depth 1 origin data; then
+            git --work-tree=public/data checkout origin/data -- .
+            git reset -q
+          fi
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
