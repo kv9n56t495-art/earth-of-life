@@ -203,6 +203,33 @@ export async function getMapCapabilities(taxonKey) {
   }
 }
 
+/**
+ * Where most records are: the median position of a sample of records.
+ * Unlike a bounding box, a median ignores a few far-away zoo or museum records.
+ */
+export async function getCoreRange(taxonKey) {
+  try {
+    const r = await getJSON(
+      `${GBIF}/occurrence/search?${qs({ taxonKey, hasCoordinate: true, hasGeospatialIssue: false, occurrenceStatus: 'PRESENT', limit: 300 })}`,
+    );
+    const pts = (r.results || []).filter((o) => o.decimalLatitude != null);
+    if (pts.length < 3) return null;
+    const q = (arr, f) => {
+      const a = [...arr].sort((x, y) => x - y);
+      return a[Math.min(a.length - 1, Math.floor(f * a.length))];
+    };
+    const lats = pts.map((o) => o.decimalLatitude);
+    const lons = pts.map((o) => o.decimalLongitude);
+    return {
+      lat: q(lats, 0.5), lon: q(lons, 0.5),
+      latSpread: q(lats, 0.85) - q(lats, 0.15),
+      lonSpread: q(lons, 0.85) - q(lons, 0.15),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function getOccurrenceFacets(params, facets, facetLimit = 20, signal) {
   const r = await getJSON(
     `${GBIF}/occurrence/search?${qs({ ...params, limit: 0, facet: facets, facetLimit, facetMincount: 1 })}`,
@@ -223,7 +250,8 @@ export async function getPhotos(taxonKey, limit = 8) {
       const m = (o.media || []).find((x) => x.type === 'StillImage' && x.identifier);
       if (!m) continue;
       out.push({
-        src: m.identifier,
+        // iNaturalist serves smaller copies next to the original.
+        src: m.identifier.replace(/\/original\.(jpe?g|png)$/i, '/medium.$1'),
         by: m.rightsHolder || m.creator || o.recordedBy || 'unknown',
         license: m.license || o.license || '',
         place: [o.locality, o.countryCode && countryName(o.countryCode)].filter(Boolean).join(', '),

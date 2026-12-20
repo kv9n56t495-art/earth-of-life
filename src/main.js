@@ -23,6 +23,7 @@ import {
   getRedList,
   getHabitats,
   getMapCapabilities,
+  getCoreRange,
   getOccurrenceFacets,
   getPhotos,
   getWikipedia,
@@ -246,6 +247,10 @@ async function selectTaxon(key, { fly = true } = {}) {
   $('#active-layer-name').textContent = `Showing records of ${name}`;
   $('#active-layer').hidden = false;
 
+  getCoreRange(key).then((core) => {
+    if (fly && core && token === selectToken) flyToCore(core);
+  });
+
   const [common, caps, redList, habitats, wiki] = await Promise.all([
     getEnglishName(key),
     getMapCapabilities(key),
@@ -257,7 +262,6 @@ async function selectTaxon(key, { fly = true } = {}) {
   const displayName = common || (wiki && wiki.title !== name ? wiki.title : null);
   if (displayName) $('#active-layer-name').textContent = `Showing records of ${displayName}`;
 
-  if (fly && caps) flyToBounds(caps);
 
   const lineage = ['kingdom', 'phylum', 'class', 'order', 'family', 'genus']
     .filter((r) => taxon[r] && taxon[`${r}Key`] && taxon[`${r}Key`] !== key)
@@ -265,7 +269,12 @@ async function selectTaxon(key, { fly = true } = {}) {
     .join('<span class="crumb-sep">›</span>');
 
   const iucn = redList && IUCN[redList.code];
-  const img = safeUrl(wiki?.originalimage?.source || wiki?.thumbnail?.source);
+  // Ask Wikimedia for an 800 px copy instead of the (often huge) original.
+  const img = safeUrl(
+    (wiki?.originalimage?.width > 800 && wiki?.thumbnail?.source?.replace(/\/(\d+)px-/, '/800px-')) ||
+      wiki?.originalimage?.source ||
+      wiki?.thumbnail?.source,
+  );
 
   openPanel(`
     ${img ? `<div class="hero" style="background-image:url('${esc(img)}')"></div>` : ''}
@@ -377,6 +386,14 @@ function renderTimeline(el, years) {
       ([d, n]) => `<span title="${d}s: ${fmt.format(n)} records" style="height:${n ? Math.max(3, Math.sqrt(n / max) * 100) : 0}%"></span>`,
     )
     .join('')}</div><div class="tl-axis"><span>${start}s</span><span>${last}s</span></div>`;
+}
+
+function flyToCore(c) {
+  const spread = Math.max(c.latSpread, c.lonSpread * Math.cos((c.lat * Math.PI) / 180), 2);
+  const height = Math.min(20_000_000, Math.max(1_500_000, spread * 111_000 * 2.2));
+  // Keep the range left of the side panel by aiming the camera a little to the east.
+  const lonShift = panel.hidden ? 0 : Math.min(25, (height / 111_000) * 0.18);
+  viewer.camera.flyTo({ destination: Cartesian3.fromDegrees(c.lon + lonShift, c.lat, height), duration: 2.2 });
 }
 
 function flyToBounds(c) {
