@@ -28,7 +28,8 @@ const qs = (o) =>
 
 /** Search species and higher groups by scientific or common name. */
 export async function searchTaxa(q, signal) {
-  const [suggest, vernacular] = await Promise.all([
+  const [wikiTaxa, suggest, vernacular] = await Promise.all([
+    searchWikipediaTaxa(q, signal).catch(() => []),
     getJSON(`${GBIF}/species/suggest?${qs({ q, datasetKey: BACKBONE, limit: 8 })}`, { signal }).catch(() => []),
     getJSON(
       `${GBIF}/species/search?${qs({ q, datasetKey: BACKBONE, qField: 'VERNACULAR', status: 'ACCEPTED', limit: 12 })}`,
@@ -70,9 +71,60 @@ export async function searchTaxa(q, signal) {
 
   const sciExact = suggest.filter((t) => (t.canonicalName || '').toLowerCase() === ql);
   sciExact.forEach((t) => add(t));
+  wikiTaxa.forEach((t) => add(t, t.common));
   scored.slice(0, 6).forEach(({ t, name }) => add(t, titleCase(name)));
   suggest.forEach((t) => add(t));
   return [...seen.values()].slice(0, 10);
+}
+
+/**
+ * Common names are best resolved through Wikipedia, whose search ranks the
+ * well-known meaning first ("lion" -> Panthera leo). Wikidata then maps each
+ * article to its GBIF taxon key (property P846).
+ */
+async function searchWikipediaTaxa(q, signal) {
+  const wp = 'https://en.wikipedia.org/w/api.php?origin=*&format=json&formatversion=2&redirects=1&prop=pageprops&ppprop=wikibase_item';
+  const [prefix, full] = await Promise.all([
+    getJSON(`${wp}&generator=prefixsearch&gpslimit=10&gpssearch=${encodeURIComponent(q)}`, { signal }),
+    getJSON(`${wp}&generator=search&gsrlimit=10&gsrsearch=${encodeURIComponent(q)}`, { signal }),
+  ]);
+  const pages = [];
+  const seenQ = new Set();
+  const take = (r, prio) =>
+    (r?.query?.pages || []).forEach((p) => {
+      const qid = p.pageprops?.wikibase_item;
+      if (qid && !seenQ.has(qid)) {
+        seenQ.add(qid);
+        pages.push({ qid, title: p.title, order: prio * 100 + (p.index ?? 50) });
+      }
+    });
+  take(prefix, 0);
+  take(full, 1);
+  if (!pages.length) return [];
+
+  const values = pages.map((p) => `wd:${p.qid}`).join(' ');
+  const sparql = `SELECT ?item ?gbif WHERE { VALUES ?item { ${values} } ?item wdt:P846 ?gbif. }`;
+  const r = await getJSON(
+    `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`,
+    { signal },
+  );
+  const gbifByQ = new Map();
+  for (const b of r.results.bindings) gbifByQ.set(b.item.value.split('/').pop(), b.gbif.value);
+
+  const hits = pages
+    .filter((p) => gbifByQ.has(p.qid))
+    .sort((a, b) => a.order - b.order)
+    .slice(0, 6);
+  const taxa = await Promise.all(
+    hits.map((p) =>
+      getJSON(`${GBIF}/species/${gbifByQ.get(p.qid)}`, { signal })
+        .then((t) => ({ ...t, common: p.title.replace(/ \(.*\)$/, '') }))
+        .catch(() => null),
+    ),
+  );
+  return taxa
+    .filter(Boolean)
+    .map((t) => ({ ...t, common: t.common.toLowerCase() === (t.canonicalName || '').toLowerCase() ? undefined : t.common }));
 }
 
 function titleCase(s) {
