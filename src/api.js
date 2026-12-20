@@ -29,7 +29,7 @@ const qs = (o) =>
 /** Search species and higher groups by scientific or common name. */
 export async function searchTaxa(q, signal) {
   const [wikiTaxa, suggest, vernacular] = await Promise.all([
-    searchWikipediaTaxa(q, signal).catch(() => []),
+    withTimeout(searchWikipediaTaxa(q, signal), 6000).catch(() => []),
     getJSON(`${GBIF}/species/suggest?${qs({ q, datasetKey: BACKBONE, limit: 8 })}`, { signal }).catch(() => []),
     getJSON(
       `${GBIF}/species/search?${qs({ q, datasetKey: BACKBONE, qField: 'VERNACULAR', status: 'ACCEPTED', limit: 12 })}`,
@@ -107,14 +107,20 @@ async function searchWikipediaTaxa(q, signal) {
   take(full, 1);
   if (!pages.length) return [];
 
-  const values = pages.map((p) => `wd:${p.qid}`).join(' ');
-  const sparql = `SELECT ?item ?gbif WHERE { VALUES ?item { ${values} } ?item wdt:P846 ?gbif. }`;
-  const r = await getJSON(
-    `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`,
-    { signal },
-  );
   const gbifByQ = new Map();
-  for (const b of r.results.bindings) gbifByQ.set(b.item.value.split('/').pop(), b.gbif.value);
+  await Promise.all(
+    pages.slice(0, 14).map((p) =>
+      getJSON(
+        `https://www.wikidata.org/w/api.php?action=wbgetclaims&format=json&origin=*&property=P846&entity=${p.qid}`,
+        { signal },
+      )
+        .then((r) => {
+          const v = r.claims?.P846?.[0]?.mainsnak?.datavalue?.value;
+          if (v) gbifByQ.set(p.qid, v);
+        })
+        .catch(() => {}),
+    ),
+  );
 
   const hits = pages
     .filter((p) => gbifByQ.has(p.qid))
@@ -130,6 +136,10 @@ async function searchWikipediaTaxa(q, signal) {
   return taxa
     .filter(Boolean)
     .map((t) => ({ ...t, common: t.common.toLowerCase() === (t.canonicalName || '').toLowerCase() ? undefined : t.common }));
+}
+
+function withTimeout(p, ms) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 }
 
 function titleCase(s) {
