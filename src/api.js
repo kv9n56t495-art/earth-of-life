@@ -1,0 +1,194 @@
+// Thin wrappers around the open data APIs the site uses.
+// GBIF: https://techdocs.gbif.org/en/openapi/
+// Wikipedia REST: https://en.wikipedia.org/api/rest_v1/
+
+export const GBIF = 'https://api.gbif.org/v1';
+export const GBIF_MAPS = 'https://api.gbif.org/v2/map/occurrence/density';
+export const BACKBONE = 'd7dddbf4-2cf0-4f39-9b2a-bb099caae36c';
+
+const cache = new Map();
+
+async function getJSON(url, { signal } = {}) {
+  if (cache.has(url)) return cache.get(url);
+  const p = fetch(url, { signal }).then((r) => {
+    if (!r.ok) throw new Error(`${r.status} ${url}`);
+    return r.json();
+  });
+  cache.set(url, p);
+  p.catch(() => cache.delete(url));
+  return p;
+}
+
+const qs = (o) =>
+  Object.entries(o)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .flatMap(([k, v]) => (Array.isArray(v) ? v.map((x) => [k, x]) : [[k, v]]))
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&');
+
+/** Search species and higher groups by scientific or common name. */
+export async function searchTaxa(q, signal) {
+  const [suggest, vernacular] = await Promise.all([
+    getJSON(`${GBIF}/species/suggest?${qs({ q, datasetKey: BACKBONE, limit: 8 })}`, { signal }).catch(() => []),
+    getJSON(
+      `${GBIF}/species/search?${qs({ q, datasetKey: BACKBONE, qField: 'VERNACULAR', status: 'ACCEPTED', limit: 12 })}`,
+      { signal },
+    )
+      .then((r) => r.results || [])
+      .catch(() => []),
+  ]);
+
+  const seen = new Map();
+  const add = (t, common) => {
+    const key = t.acceptedKey || t.nubKey || t.key;
+    if (!key || seen.has(key)) return;
+    seen.set(key, {
+      key,
+      scientificName: t.accepted || t.canonicalName || t.scientificName,
+      canonicalName: t.canonicalName || t.scientificName,
+      rank: (t.rank || '').toLowerCase(),
+      common,
+      kingdom: t.kingdom,
+      klass: t.class,
+    });
+  };
+
+  const ql = q.trim().toLowerCase();
+  // Common-name hits whose English name matches best come first.
+  const scored = vernacular
+    .map((t) => {
+      const names = (t.vernacularNames || []).filter((v) => !v.language || v.language === 'eng');
+      const exact = names.find((v) => v.vernacularName.toLowerCase() === ql);
+      const starts = names.find((v) => v.vernacularName.toLowerCase().startsWith(ql));
+      const any = names.find((v) => v.vernacularName.toLowerCase().includes(ql));
+      const hit = exact || starts || any;
+      const score = (exact ? 3 : starts ? 2 : any ? 1 : 0) + (t.rank === 'SPECIES' ? 0.5 : 0);
+      return { t, name: hit?.vernacularName, score };
+    })
+    .filter((x) => x.score >= 1)
+    .sort((a, b) => b.score - a.score);
+
+  const sciExact = suggest.filter((t) => (t.canonicalName || '').toLowerCase() === ql);
+  sciExact.forEach((t) => add(t));
+  scored.slice(0, 6).forEach(({ t, name }) => add(t, titleCase(name)));
+  suggest.forEach((t) => add(t));
+  return [...seen.values()].slice(0, 10);
+}
+
+function titleCase(s) {
+  if (!s) return s;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+export const getTaxon = (key) => getJSON(`${GBIF}/species/${key}`);
+
+export async function getEnglishName(key) {
+  try {
+    const r = await getJSON(`${GBIF}/species/${key}/vernacularNames?limit=100`);
+    const eng = (r.results || []).filter((v) => v.language === 'eng');
+    if (!eng.length) return null;
+    // The most frequently used spelling across sources wins.
+    const counts = new Map();
+    for (const v of eng) {
+      const n = v.vernacularName.trim();
+      const k = n.toLowerCase();
+      counts.set(k, { n, c: (counts.get(k)?.c || 0) + 1 });
+    }
+    const best = [...counts.values()].sort((a, b) => b.c - a.c)[0].n;
+    return titleCase(best);
+  } catch {
+    return null;
+  }
+}
+
+export async function getRedList(key) {
+  try {
+    const r = await getJSON(`${GBIF}/species/${key}/iucnRedListCategory`);
+    return r && r.category ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getHabitats(key) {
+  try {
+    const r = await getJSON(`${GBIF}/species/${key}/speciesProfiles?limit=50`);
+    const out = new Set();
+    for (const p of r.results || []) {
+      if (p.marine) out.add('Marine');
+      if (p.freshwater) out.add('Freshwater');
+      if (p.terrestrial) out.add('Land');
+      if (p.extinct) out.add('Extinct');
+      if (p.habitat) out.add(titleCase(String(p.habitat).toLowerCase()));
+    }
+    return [...out].slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
+/** Bounding box, total count and year range of records, from the GBIF maps API. */
+export async function getMapCapabilities(taxonKey) {
+  try {
+    return await getJSON(`${GBIF_MAPS}/capabilities.json?${qs({ taxonKey })}`);
+  } catch {
+    return null;
+  }
+}
+
+export async function getOccurrenceFacets(params, facets, facetLimit = 20, signal) {
+  const r = await getJSON(
+    `${GBIF}/occurrence/search?${qs({ ...params, limit: 0, facet: facets, facetLimit, facetMincount: 1 })}`,
+    { signal },
+  );
+  const byField = {};
+  for (const f of r.facets || []) byField[f.field] = f.counts;
+  return { count: r.count, facets: byField };
+}
+
+export async function getPhotos(taxonKey, limit = 8) {
+  try {
+    const r = await getJSON(
+      `${GBIF}/occurrence/search?${qs({ taxonKey, mediaType: 'StillImage', limit, hasCoordinate: true })}`,
+    );
+    const out = [];
+    for (const o of r.results || []) {
+      const m = (o.media || []).find((x) => x.type === 'StillImage' && x.identifier);
+      if (!m) continue;
+      out.push({
+        src: m.identifier,
+        by: m.rightsHolder || m.creator || o.recordedBy || 'unknown',
+        license: m.license || o.license || '',
+        place: [o.locality, o.countryCode && countryName(o.countryCode)].filter(Boolean).join(', '),
+        year: o.year,
+        link: `https://www.gbif.org/occurrence/${o.key}`,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function getWikipedia(titles) {
+  for (const title of titles.filter(Boolean)) {
+    try {
+      const r = await getJSON(
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}?redirect=true`,
+      );
+      if (r && r.type !== 'disambiguation' && r.extract) return r;
+    } catch {
+      /* try next title */
+    }
+  }
+  return null;
+}
+
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+export function countryName(code) {
+  try {
+    return regionNames.of(code);
+  } catch {
+    return code;
+  }
+}

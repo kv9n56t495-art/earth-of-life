@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Earth of Life – an interactive globe of all life on Earth</title>
+  <meta name="description" content="Explore where life on Earth lives, using billions of real observations from open scientific databases." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌍</text></svg>" />
+</head>
+<body>
+  <div id="globe"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">◐</span>
+      <div>
+        <h1>Earth of Life</h1>
+        <p>Every dot is a real observation of a living thing</p>
+      </div>
+    </div>
+
+    <div class="search" role="search">
+      <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 0 1 5.96 12.06l4.24 4.24-1.4 1.4-4.24-4.24A7.5 7.5 0 1 1 10.5 3Zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z"/></svg>
+      <input id="search-input" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Search any species or group: lion, oak, Octopus vulgaris, birds…" aria-label="Search species" />
+      <ul id="search-results" class="search-results" role="listbox" hidden></ul>
+    </div>
+
+    <button id="about-btn" class="ghost-btn" type="button">About</button>
+  </header>
+
+  <div id="active-layer" class="active-layer" hidden>
+    <span class="dot"></span>
+    <span id="active-layer-name"></span>
+    <button id="clear-layer" type="button" title="Show all life again">Show all life ✕</button>
+  </div>
+
+  <aside id="panel" class="panel" hidden>
+    <button id="panel-close" class="panel-close" type="button" aria-label="Close">✕</button>
+    <div id="panel-body"></div>
+  </aside>
+
+  <footer class="legend">
+    <div class="legend-row">
+      <span>fewer</span><span class="legend-bar"></span><span>more observations</span>
+    </div>
+    <div class="legend-hint">Drag to rotate · scroll to zoom · click anywhere to see what lives there</div>
+    <div class="legend-soon">⏳ Time travel back to the formation of Earth is coming next</div>
+  </footer>
+
+  <div id="about" class="modal" hidden>
+    <div class="modal-card">
+      <button class="panel-close" type="button" data-close>✕</button>
+      <h2>About Earth of Life</h2>
+      <p>Earth of Life shows where living things have been observed on our planet, using real scientific data. Nothing on the map is invented: every coloured cell stands for records that researchers, museums and citizen scientists have shared.</p>
+      <h3>Data sources</h3>
+      <ul>
+        <li><a href="https://www.gbif.org" target="_blank" rel="noopener">GBIF</a>, the Global Biodiversity Information Facility: more than 3 billion occurrence records and the taxonomic backbone.</li>
+        <li><a href="https://www.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a>: species descriptions and pictures.</li>
+        <li>IUCN Red List categories, as published through GBIF.</li>
+        <li>Satellite imagery: Esri World Imagery (Esri, Maxar, Earthstar Geographics and the GIS user community).</li>
+      </ul>
+      <h3>Good to know</h3>
+      <p>Maps show where a species has been <em>recorded</em>, not every place it lives. Well-studied regions and popular species have far more records. GBIF adds new records every day, so the map is always current.</p>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
