@@ -88,10 +88,12 @@ let activeTaxon = null;
 
 function setLifeLayer(taxonKey) {
   // Point styles keep the satellite image visible between records.
-  const params = new URLSearchParams({
-    srs: 'EPSG:3857',
-    style: taxonKey ? 'fire.point' : 'purpleYellow.point',
-  });
+  // One species: bright hexagons so that even a few records stand out.
+  const params = new URLSearchParams(
+    taxonKey
+      ? { srs: 'EPSG:3857', style: 'classic-noborder.poly', bin: 'hex', hexPerTile: '110' }
+      : { srs: 'EPSG:3857', style: 'purpleYellow.point' },
+  );
   if (taxonKey) params.set('taxonKey', taxonKey);
   const provider = new UrlTemplateImageryProvider({
     url: `${GBIF_MAPS}/{z}/{x}/{y}@1x.png?${params}`,
@@ -392,7 +394,7 @@ function flyToCore(c) {
   const spread = Math.max(c.latSpread, c.lonSpread * Math.cos((c.lat * Math.PI) / 180), 2);
   const height = Math.min(20_000_000, Math.max(1_500_000, spread * 111_000 * 2.2));
   // Keep the range left of the side panel by aiming the camera a little to the east.
-  const lonShift = panel.hidden ? 0 : Math.min(25, (height / 111_000) * 0.18);
+  const lonShift = panel.hidden ? 0 : Math.min(35, (height / 111_000) * 0.3);
   viewer.camera.flyTo({ destination: Cartesian3.fromDegrees(c.lon + lonShift, c.lat, height), duration: 2.2 });
 }
 
