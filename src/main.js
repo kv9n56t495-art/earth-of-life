@@ -279,12 +279,12 @@ async function selectTaxon(key, { fly = true } = {}) {
 
   const name = taxon.canonicalName || taxon.scientificName;
   activeTaxonName = name;
-  time.refreshTaxon();
+  time.refreshTaxon({ focus: true });
   $('#active-layer-name').textContent = `Showing records of ${name}`;
   $('#active-layer').hidden = false;
 
   getCoreRange(key).then((core) => {
-    if (fly && core && token === selectToken) flyToCore(core);
+    if (fly && core && token === selectToken && !time.isDeepTime()) flyToCore(core);
   });
 
   const [common, caps, redList, habitats, wiki, fossils] = await Promise.all([
@@ -296,7 +296,9 @@ async function selectTaxon(key, { fly = true } = {}) {
     fossilRange(name),
   ]);
   if (token !== selectToken) return;
-  const displayName = common || (wiki && wiki.title !== name ? wiki.title : null);
+  // Wikipedia's article title is the name most English speakers know.
+  const wikiName = wiki?.title?.replace(/ \(.*\)$/, '');
+  const displayName = wiki ? (wikiName !== name ? wikiName : null) : common;
   if (displayName) $('#active-layer-name').textContent = `Showing records of ${displayName}`;
 
 
@@ -351,7 +353,7 @@ async function selectTaxon(key, { fly = true } = {}) {
   `);
 
   panelBody.querySelector('#travel-fossil')?.addEventListener('click', () => {
-    time.travelTo(fossils.first * 1e6 * 0.98);
+    time.travelTo((fossils.typical || fossils.first) * 1e6, { focus: true });
   });
 
   panelBody.querySelectorAll('.crumb').forEach((b) =>
@@ -395,7 +397,8 @@ function fossilBlock(f) {
   return `<div class="fossil-box">
     <div><b>Oldest known fossil:</b> ${esc(ago)} <span class="muted">(${esc(period)})</span></div>
     ${!f.extant && f.last > 0 ? `<div class="muted small">Last fossil: ${esc(formatAgo(f.last * 1e6))}. This group is extinct.</div>` : ''}
-    <button id="travel-fossil" type="button" class="travel-btn">⏳ Travel back to its oldest fossils</button>
+    ${f.typical != null ? `<div class="muted small">Most of its fossils: ${esc(formatAgo(f.typical * 1e6))}</div>` : ''}
+    <button id="travel-fossil" type="button" class="travel-btn">⏳ Travel to the time it lived</button>
   </div>`;
 }
 

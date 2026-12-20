@@ -14,6 +14,7 @@ import {
   SingleTileImageryProvider,
   Rectangle,
   NearFarScalar,
+  Cartographic,
 } from 'cesium';
 
 const NOW = new Date().getFullYear();
@@ -177,7 +178,8 @@ export function initTime(viewer, hooks) {
     update(readSlider(), false);
   });
 
-  function travelTo(ya) {
+  function travelTo(ya, { focus = false } = {}) {
+    if (focus) focusNext = true;
     stopPlay();
     slider.value = String(1000 - yearsAgoToSlider(ya));
     update(ya, true);
@@ -359,9 +361,6 @@ export function initTime(viewer, hooks) {
     grad.addColorStop(1, '#6f7f55');
     g.fillStyle = grad;
     g.fill(path, 'nonzero');
-    g.strokeStyle = 'rgba(40, 30, 15, 0.35)';
-    g.lineWidth = 1.5;
-    g.stroke(path);
     return c.toDataURL('image/png');
   }
 
@@ -388,10 +387,13 @@ export function initTime(viewer, hooks) {
 
   // Selected group (e.g. "Felidae") in deep time: only its fossil sites.
   let taxonToken = 0;
-  async function refreshTaxon() {
+  let focusNext = false;
+  async function refreshTaxon({ focus = false } = {}) {
+    if (focus) focusNext = true;
     const token = ++taxonToken;
     const name = hooks.getTaxonName?.();
     if (!name || state.mode !== 'fossil' || !state.window) {
+      focusNext = false;
       if (state.taxonCollections) {
         state.taxonCollections = null;
         drawFossils();
@@ -407,6 +409,19 @@ export function initTime(viewer, hooks) {
       state.taxonCollections = new Set((r.records || []).map((o) => +o.collection_no));
       drawFossils();
       const n = fossilPoints.length;
+      if (n && focusNext) {
+        focusNext = false;
+        let x = 0, y = 0, z = 0;
+        for (let i = 0; i < n; i++) {
+          const p = fossilPoints.get(i).position;
+          x += p.x; y += p.y; z += p.z;
+        }
+        const c = Cartographic.fromCartesian(new Cartesian3(x / n, y / n, z / n));
+        viewer.camera.flyTo({
+          destination: Cartesian3.fromRadians(c.longitude + (document.querySelector('#panel').hidden ? 0 : 0.35), c.latitude, 14_000_000),
+          duration: 2,
+        });
+      }
       sub.textContent = n
         ? `${fmtNum(n)} fossil sites of ${name} in this time window`
         : `No fossils of ${name} known from this time window`;
@@ -453,7 +468,23 @@ export async function fossilRange(name) {
     ).then((x) => x.json());
     const t = r.records?.[0];
     if (!t || t.firstapp_max_ma == null) return null;
-    return { first: +t.firstapp_max_ma, last: +(t.lastapp_min_ma ?? 0), extant: t.is_extant === 'extant' || t.is_extant === 1 };
+    // The typical age of its fossils, to travel to a time when it was common.
+    let typical = null;
+    try {
+      const o = await fetch(
+        `https://paleobiodb.org/data1.2/occs/list.json?base_name=${encodeURIComponent(name)}&vocab=pbdb&limit=3000`,
+      ).then((x) => x.json());
+      const ages = (o.records || []).map((r) => (+r.max_ma + +r.min_ma) / 2).filter((a) => a > 0).sort((a, b) => a - b);
+      if (ages.length) typical = ages[Math.floor(ages.length / 2)];
+    } catch {
+      /* fall back to the oldest fossil */
+    }
+    return {
+      first: +t.firstapp_max_ma,
+      last: +(t.lastapp_min_ma ?? 0),
+      typical,
+      extant: t.is_extant === 'extant' || t.is_extant === 1,
+    };
   } catch {
     return null;
   }
