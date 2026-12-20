@@ -11,12 +11,8 @@ import {
   Color,
   PointPrimitiveCollection,
   Cartesian3,
-  Primitive,
-  GeometryInstance,
-  PolygonGeometry,
-  PolygonHierarchy,
-  PerInstanceColorAppearance,
-  ColorGeometryInstanceAttribute,
+  SingleTileImageryProvider,
+  Rectangle,
   NearFarScalar,
 } from 'cesium';
 
@@ -139,7 +135,7 @@ export function initTime(viewer, hooks) {
   const legend = $('#legend-body');
 
   const fossilPoints = scene.primitives.add(new PointPrimitiveCollection());
-  let landPrimitive = null;
+  let landLayer = null;
   let landKey = null;
   let index = null;
   const cache = new Map();
@@ -308,42 +304,65 @@ export function initTime(viewer, hooks) {
     return p[1];
   }
 
-  // Ancient world: hide the satellite image, draw ancient land.
+  // Ancient world: hide the satellite image, paint the ancient land as a texture.
   function setPaleo(on, coast, ocean) {
     hooks.setSatelliteVisible(!on);
     scene.globe.baseColor = Color.fromCssColorString(on ? ocean : '#0b1a2e');
+    scene.globe.showGroundAtmosphere = !on;
     const key = on && coast ? state.window?.coast : null;
     if (key === landKey) return;
-    if (landPrimitive) scene.primitives.remove(landPrimitive);
-    landPrimitive = null;
     landKey = key;
-    if (!key || !coast) return;
-    const land = Color.fromCssColorString('#8a7a55');
-    const instances = [];
-    for (const ring of coast) {
-      try {
-        instances.push(
-          new GeometryInstance({
-            geometry: new PolygonGeometry({
-              polygonHierarchy: new PolygonHierarchy(Cartesian3.fromDegreesArray(ring)),
-              granularity: 0.02,
-            }),
-            attributes: { color: ColorGeometryInstanceAttribute.fromColor(land) },
-          }),
-        );
-      } catch {
-        /* skip a broken ring */
-      }
+    if (!key || !coast) {
+      if (landLayer) viewer.imageryLayers.remove(landLayer, true);
+      landLayer = null;
+      return;
     }
-    landPrimitive = scene.primitives.add(
-      new Primitive({
-        geometryInstances: instances,
-        appearance: new PerInstanceColorAppearance({ flat: true, translucent: false }),
-        asynchronous: true,
-      }),
-    );
-    // Draw fossils on top of the land.
-    scene.primitives.raiseToTop(fossilPoints);
+    const url = paintLand(coast, ocean);
+    SingleTileImageryProvider.fromUrl(url, { rectangle: Rectangle.MAX_VALUE }).then((provider) => {
+      if (landKey !== key) return;
+      const next = viewer.imageryLayers.addImageryProvider(provider);
+      if (landLayer) viewer.imageryLayers.remove(landLayer, true);
+      landLayer = next;
+    });
+  }
+
+  function paintLand(coast, ocean) {
+    const W = 4096, H = 2048;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const g = c.getContext('2d');
+    g.fillStyle = ocean;
+    g.fillRect(0, 0, W, H);
+    // Shallow seas around the land, then the land itself.
+    const path = new Path2D();
+    for (const ring of coast) {
+      for (let i = 0; i < ring.length; i += 2) {
+        const x = ((ring[i] + 180) / 360) * W;
+        const y = ((90 - ring[i + 1]) / 180) * H;
+        if (i === 0) path.moveTo(x, y);
+        else path.lineTo(x, y);
+      }
+      path.closePath();
+    }
+    g.strokeStyle = 'rgba(90, 170, 200, 0.55)';
+    g.lineWidth = 10;
+    g.lineJoin = 'round';
+    g.stroke(path);
+    const grad = g.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#6f7f55');
+    grad.addColorStop(0.12, '#7d8a5a');
+    grad.addColorStop(0.35, '#9a8656');
+    grad.addColorStop(0.5, '#a88f5c');
+    grad.addColorStop(0.65, '#9a8656');
+    grad.addColorStop(0.88, '#7d8a5a');
+    grad.addColorStop(1, '#6f7f55');
+    g.fillStyle = grad;
+    g.fill(path, 'nonzero');
+    g.strokeStyle = 'rgba(40, 30, 15, 0.35)';
+    g.lineWidth = 1.5;
+    g.stroke(path);
+    return c.toDataURL('image/png');
   }
 
   function drawFossils() {
