@@ -29,6 +29,7 @@ import {
   getWikipedia,
   countryName,
 } from './api.js';
+import { initTime, loadFossilSite, fossilRange, formatAgo, periodAt } from './time.js';
 
 Ion.defaultAccessToken = ''; // no Cesium ion services are used
 
@@ -40,8 +41,9 @@ const satellite = new UrlTemplateImageryProvider({
   credit: new Credit('Imagery © Esri, Maxar, Earthstar Geographics, GIS User Community'),
 });
 
+const satelliteLayer = new ImageryLayer(satellite);
 const viewer = new Viewer('globe', {
-  baseLayer: new ImageryLayer(satellite),
+  baseLayer: satelliteLayer,
   baseLayerPicker: false,
   geocoder: false,
   timeline: false,
@@ -56,8 +58,10 @@ const viewer = new Viewer('globe', {
 });
 
 // Offline fallback texture shipped with Cesium, underneath the satellite layer.
+let fallbackLayer = null;
 TileMapServiceImageryProvider.fromUrl(buildModuleUrl('Assets/Textures/NaturalEarthII')).then((p) => {
-  viewer.imageryLayers.addImageryProvider(p, 0);
+  fallbackLayer = viewer.imageryLayers.addImageryProvider(p, 0);
+  fallbackLayer.show = satelliteLayer.show;
 });
 
 const scene = viewer.scene;
@@ -85,6 +89,9 @@ viewer.clock.onTick.addEventListener(() => {
 
 let lifeLayer = null;
 let activeTaxon = null;
+let activeTaxonName = null;
+let yearRange = null; // [from, to] while travelling through recorded history
+let lifeVisible = true;
 
 function setLifeLayer(taxonKey) {
   // Point styles keep the satellite image visible between records.
@@ -95,6 +102,7 @@ function setLifeLayer(taxonKey) {
       : { srs: 'EPSG:3857', style: 'purpleYellow.point' },
   );
   if (taxonKey) params.set('taxonKey', taxonKey);
+  if (yearRange) params.set('year', yearRange.join(','));
   const provider = new UrlTemplateImageryProvider({
     url: `${GBIF_MAPS}/{z}/{x}/{y}@1x.png?${params}`,
     tileWidth: 512,
@@ -103,11 +111,35 @@ function setLifeLayer(taxonKey) {
     credit: new Credit('Observations © GBIF.org'),
   });
   const next = viewer.imageryLayers.addImageryProvider(provider);
-  next.alpha = taxonKey ? 1 : 0.8;
+  next.alpha = taxonKey || yearRange ? 1 : 0.8;
+  next.show = lifeVisible;
   if (lifeLayer) viewer.imageryLayers.remove(lifeLayer, true);
   lifeLayer = next;
 }
 setLifeLayer(null);
+
+const time = initTime(viewer, {
+  setYears(range) {
+    const same = JSON.stringify(range) === JSON.stringify(yearRange);
+    yearRange = range;
+    if (!same) setLifeLayer(activeTaxon);
+  },
+  setLifeVisible(v) {
+    lifeVisible = v;
+    if (lifeLayer) lifeLayer.show = v;
+  },
+  setSatelliteVisible(v) {
+    satelliteLayer.show = v;
+    if (fallbackLayer) fallbackLayer.show = v;
+  },
+  getTaxonName: () => activeTaxonName,
+  onModeChange() {
+    if (!panel.hidden && placeMarker) {
+      panel.hidden = true;
+      clearPlaceMarker();
+    }
+  },
+});
 
 // ---------- UI helpers ----------
 
@@ -246,6 +278,8 @@ async function selectTaxon(key, { fly = true } = {}) {
   if (!taxon) return openPanel('<p class="muted">Could not load this species. Please try again.</p>');
 
   const name = taxon.canonicalName || taxon.scientificName;
+  activeTaxonName = name;
+  time.refreshTaxon();
   $('#active-layer-name').textContent = `Showing records of ${name}`;
   $('#active-layer').hidden = false;
 
@@ -253,12 +287,13 @@ async function selectTaxon(key, { fly = true } = {}) {
     if (fly && core && token === selectToken) flyToCore(core);
   });
 
-  const [common, caps, redList, habitats, wiki] = await Promise.all([
+  const [common, caps, redList, habitats, wiki, fossils] = await Promise.all([
     getEnglishName(key),
     getMapCapabilities(key),
     getRedList(key),
     getHabitats(key),
     getWikipedia([name]),
+    fossilRange(name),
   ]);
   if (token !== selectToken) return;
   const displayName = common || (wiki && wiki.title !== name ? wiki.title : null);
@@ -296,6 +331,8 @@ async function selectTaxon(key, { fly = true } = {}) {
         <div><b>${caps?.minYear ? `${caps.minYear}–${caps.maxYear}` : '–'}</b><span>years recorded</span></div>
       </div>
 
+      ${fossils ? fossilBlock(fossils) : ''}
+
       ${wiki ? `<p class="extract">${esc(wiki.extract)}</p>
         <a class="more" href="${esc(safeUrl(wiki.content_urls?.desktop?.page))}" target="_blank" rel="noopener">Read more on Wikipedia →</a>` : ''}
 
@@ -312,6 +349,10 @@ async function selectTaxon(key, { fly = true } = {}) {
       <a class="more" href="https://www.gbif.org/species/${key}" target="_blank" rel="noopener">Full data on GBIF →</a>
     </div>
   `);
+
+  panelBody.querySelector('#travel-fossil')?.addEventListener('click', () => {
+    time.travelTo(fossils.first * 1e6 * 0.98);
+  });
 
   panelBody.querySelectorAll('.crumb').forEach((b) =>
     b.addEventListener('click', () => {
@@ -346,6 +387,16 @@ async function selectTaxon(key, { fly = true } = {}) {
           .join('')
       : '<span class="muted">No photos shared yet.</span>';
   });
+}
+
+function fossilBlock(f) {
+  const ago = formatAgo(f.first * 1e6);
+  const period = periodAt(f.first)[1];
+  return `<div class="fossil-box">
+    <div><b>Oldest known fossil:</b> ${esc(ago)} <span class="muted">(${esc(period)})</span></div>
+    ${!f.extant && f.last > 0 ? `<div class="muted small">Last fossil: ${esc(formatAgo(f.last * 1e6))}. This group is extinct.</div>` : ''}
+    <button id="travel-fossil" type="button" class="travel-btn">⏳ Travel back to its oldest fossils</button>
+  </div>`;
 }
 
 function renderBars(el, rows) {
@@ -423,7 +474,9 @@ function flyToBounds(c) {
 $('#clear-layer').addEventListener('click', () => {
   selectToken++;
   activeTaxon = null;
+  activeTaxonName = null;
   setLifeLayer(null);
+  time.refreshTaxon();
   $('#active-layer').hidden = true;
   panel.hidden = true;
   input.value = '';
@@ -439,6 +492,9 @@ function clearPlaceMarker() {
 }
 
 viewer.screenSpaceEventHandler.setInputAction(async (click) => {
+  const picked = scene.pick(click.position);
+  if (picked?.id?.fossilSite) return showFossilSite(picked.id.fossilSite, picked.id.window);
+  if (time.isDeepTime()) return;
   const cart = viewer.camera.pickEllipsoid(click.position, scene.globe.ellipsoid);
   if (!cart) return;
   const c = Cartographic.fromCartesian(cart);
@@ -476,6 +532,7 @@ async function showPlace(lat, lon) {
     hasCoordinate: true,
     hasGeospatialIssue: false,
     taxonKey: activeTaxon || undefined,
+    year: yearRange ? yearRange.join(',') : undefined,
   };
 
   let data;
@@ -496,7 +553,7 @@ async function showPlace(lat, lon) {
     <div class="p-pad">
       <div class="rank">Place${country ? ' · ' + esc(countryName(country.name)) : ''}</div>
       <h2>${where}</h2>
-      <p class="muted small">Area of about ${fmt.format(area)} km²${activeTaxon ? ', filtered to the selected group' : ''}.</p>
+      <p class="muted small">Area of about ${fmt.format(area)} km²${activeTaxon ? ', filtered to the selected group' : ''}${yearRange ? `, records from ${yearRange[0]}–${yearRange[1]}` : ''}.</p>
       <div class="stats">
         <div><b>${fmt.format(data.count)}</b><span>observations</span></div>
         <div><b>${species.length >= 15 ? '15+' : species.length}</b><span>species shown</span></div>
@@ -534,6 +591,77 @@ async function showPlace(lat, lon) {
     const thumb = safeUrl(wiki?.thumbnail?.source);
     if (thumb && token === placeToken) li.querySelector('.thumb').style.backgroundImage = `url('${thumb}')`;
   });
+}
+
+// ---------- Fossil sites ----------
+
+let fossilToken = 0;
+async function showFossilSite(id, win) {
+  const token = ++fossilToken;
+  placeToken++;
+  selectToken++;
+  clearPlaceMarker();
+  openPanel(`<div class="p-pad"><div class="rank">Fossil site</div><div class="loading">Loading finds…</div></div>`);
+  let data;
+  try {
+    data = await loadFossilSite(id);
+  } catch {
+    if (token === fossilToken) openPanel('<div class="p-pad"><p class="muted">Could not load this fossil site.</p></div>');
+    return;
+  }
+  if (token !== fossilToken) return;
+  const c = data.coll || {};
+  const age = c.max_ma != null ? `${formatAgo(+c.max_ma * 1e6)} – ${formatAgo(+c.min_ma * 1e6)}` : '';
+  const interval = [c.early_interval, c.late_interval].filter(Boolean).join(' – ');
+
+  const groups = new Map();
+  for (const o of data.occs) {
+    const g = o.class || o.phylum || 'Other';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(o);
+  }
+  const groupHtml = [...groups.entries()]
+    .sort((a, b) => b[1].length - a[1].length)
+    .map(
+      ([g, list]) => `<h3>${esc(g)} <span class="muted">(${list.length})</span></h3>
+        <ul class="fossil-list">${list
+          .slice(0, 40)
+          .map((o) => {
+            const nm = o.accepted_name || o.identified_name;
+            return `<li><button type="button" class="taxon-link" data-name="${esc(nm)}">${esc(o.identified_name || nm)}</button></li>`;
+          })
+          .join('')}</ul>`,
+    )
+    .join('');
+
+  openPanel(`
+    <div class="p-pad">
+      <div class="rank">Fossil site${c.cc ? ' · found in today\'s ' + esc(countryName(c.cc)) : ''}</div>
+      <h2>${esc(c.collection_name || 'Fossil site ' + id)}</h2>
+      <div class="sci">${esc(interval)}${age ? ' · ' + esc(age) : ''}</div>
+      <div class="badges">
+        ${c.environment ? `<span class="badge plain">${esc(c.environment)}</span>` : ''}
+        ${c.formation ? `<span class="badge plain">${esc(c.formation)} Formation</span>` : ''}
+      </div>
+      ${win?.coast ? '<p class="muted small">The dot sits where this place was at that time. Today the rocks lie in a different spot, moved by plate tectonics.</p>' : ''}
+      <div class="stats"><div><b>${fmt.format(data.occs.length)}</b><span>finds recorded here</span></div></div>
+      ${groupHtml || '<p class="muted">No identified finds listed.</p>'}
+      <p class="muted small">Click a name to look it up.</p>
+      <a class="more" href="https://paleobiodb.org/classic/displayCollectionDetails?collection_no=${encodeURIComponent(id)}" target="_blank" rel="noopener">Full record in the Paleobiology Database →</a>
+    </div>`);
+
+  panelBody.querySelectorAll('.taxon-link').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const hits = await searchTaxa(b.dataset.name).catch(() => []);
+      const exact = hits.find((h) => h.canonicalName?.toLowerCase() === b.dataset.name.toLowerCase()) || hits[0];
+      if (exact) {
+        input.value = exact.common || exact.canonicalName;
+        selectTaxon(exact.key, { fly: false });
+      } else {
+        window.open(`https://paleobiodb.org/classic/checkTaxonInfo?taxon_name=${encodeURIComponent(b.dataset.name)}`, '_blank', 'noopener');
+      }
+    }),
+  );
 }
 
 // ---------- Deep links ----------
