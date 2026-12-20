@@ -86,11 +86,10 @@ let lifeLayer = null;
 let activeTaxon = null;
 
 function setLifeLayer(taxonKey) {
+  // Point styles keep the satellite image visible between records.
   const params = new URLSearchParams({
     srs: 'EPSG:3857',
-    bin: 'hex',
-    hexPerTile: taxonKey ? '90' : '70',
-    style: taxonKey ? 'classic-noborder.poly' : 'purpleYellow-noborder.poly',
+    style: taxonKey ? 'fire.point' : 'purpleYellow.point',
   });
   if (taxonKey) params.set('taxonKey', taxonKey);
   const provider = new UrlTemplateImageryProvider({
@@ -101,7 +100,7 @@ function setLifeLayer(taxonKey) {
     credit: new Credit('Observations © GBIF.org'),
   });
   const next = viewer.imageryLayers.addImageryProvider(provider);
-  next.alpha = 0.9;
+  next.alpha = taxonKey ? 1 : 0.8;
   if (lifeLayer) viewer.imageryLayers.remove(lifeLayer, true);
   lifeLayer = next;
 }

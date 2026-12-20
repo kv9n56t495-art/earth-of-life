@@ -148,7 +148,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); max-width: 340px;
 }
 .legend-row { display: flex; align-items: center; gap: 8px; }
-.legend-bar { flex: 1; min-width: 100px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #5e0fb7, #c81ea6, #ff7a3d, #ffe600); }
+.legend-bar { flex: 1; min-width: 100px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #4b0f6e, #a3369b, #f07a7a, #fff1b8); }
 .legend-hint { color: var(--muted); margin-top: 8px; }
 .legend-soon { color: var(--accent); margin-top: 6px; }
 
