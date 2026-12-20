@@ -205,7 +205,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #time-slider { width: 100%; margin: 0; accent-color: var(--accent); height: 22px; cursor: pointer; }
 #time-slider::-webkit-slider-runnable-track {
   height: 6px; border-radius: 3px;
-  background: linear-gradient(90deg, #8a2a08 0%, #3a2a28 6%, #25525a 22%, #1b4a6b 40%, #4fd8ff 62%, #ffb347 82%, #b06cff 94%, #ffd34d 100%);
+  background: linear-gradient(90deg, #8a2a08 0%, #3a2a28 4%, #25525a 10%, #1b4a6b 15%, #4fd8ff 35%, #2f9e6f 50%, #ffb347 60%, #c9b28a 70%, #b06cff 82%, #ffd34d 100%);
 }
 #time-slider::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #8a2a08, #25525a, #1b4a6b, #4fd8ff, #ffb347, #b06cff, #ffd34d); }
 #time-slider::-webkit-slider-thumb {

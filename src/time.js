@@ -22,7 +22,6 @@ import {
 
 const NOW = new Date().getFullYear();
 const AGE_OF_EARTH = 4.54e9; // years
-const LOG_MAX = Math.log10(AGE_OF_EARTH + 1);
 const FIRST_GBIF_YEAR = 1600;
 const DATA = './data';
 
@@ -69,10 +68,44 @@ export function periodAt(ma) {
   return PERIODS[PERIODS.length - 1];
 }
 
-// ---------- Slider mapping (logarithmic in years ago) ----------
+// ---------- Slider mapping ----------
+// Piecewise scale so each chapter of Earth's story gets room on the slider:
+// recorded history, the last ice ages, the age of fossils and the early Earth.
+// [position 0..1 (0 = today), years ago, interpolation]
+const ANCHORS = [
+  [0, 0],
+  [0.2, NOW - FIRST_GBIF_YEAR, 'lin'],
+  [0.3, 1e4, 'log'],
+  [0.45, 5e6, 'log'],
+  [0.85, 1e9, 'lin'],
+  [1, AGE_OF_EARTH, 'lin'],
+];
 
-export const sliderToYearsAgo = (s) => (s <= 0 ? 0 : 10 ** ((s / 1000) * LOG_MAX) - 1);
-export const yearsAgoToSlider = (ya) => (Math.log10(Math.max(0, ya) + 1) / LOG_MAX) * 1000;
+export function sliderToYearsAgo(s) {
+  const p = Math.min(1, Math.max(0, s / 1000));
+  for (let i = 1; i < ANCHORS.length; i++) {
+    const [p1, y1, how] = ANCHORS[i];
+    const [p0, y0] = ANCHORS[i - 1];
+    if (p <= p1) {
+      const f = (p - p0) / (p1 - p0);
+      return how === 'log' ? 10 ** (Math.log10(y0) + f * (Math.log10(y1) - Math.log10(y0))) : y0 + f * (y1 - y0);
+    }
+  }
+  return AGE_OF_EARTH;
+}
+
+export function yearsAgoToSlider(ya) {
+  ya = Math.min(AGE_OF_EARTH, Math.max(0, ya));
+  for (let i = 1; i < ANCHORS.length; i++) {
+    const [p1, y1, how] = ANCHORS[i];
+    const [p0, y0] = ANCHORS[i - 1];
+    if (ya <= y1) {
+      const f = how === 'log' ? (Math.log10(ya) - Math.log10(y0)) / (Math.log10(y1) - Math.log10(y0)) : (ya - y0) / (y1 - y0);
+      return (p0 + f * (p1 - p0)) * 1000;
+    }
+  }
+  return 1000;
+}
 
 export function formatAgo(ya) {
   if (ya < 1) return 'Today';
