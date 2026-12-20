@@ -271,9 +271,9 @@ async function selectTaxon(key, { fly = true } = {}) {
     .join('<span class="crumb-sep">›</span>');
 
   const iucn = redList && IUCN[redList.code];
-  // Ask Wikimedia for an 800 px copy instead of the (often huge) original.
+  // Ask Wikimedia for a 960 px (a standard thumbnail size) copy instead of the (often huge) original.
   const img = safeUrl(
-    (wiki?.originalimage?.width > 800 && wiki?.thumbnail?.source?.replace(/\/(\d+)px-/, '/800px-')) ||
+    (wiki?.originalimage?.width > 960 && wiki?.thumbnail?.source?.replace(/\/(\d+)px-/, '/960px-')) ||
       wiki?.originalimage?.source ||
       wiki?.thumbnail?.source,
   );
