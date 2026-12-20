@@ -40,9 +40,14 @@ export async function searchTaxa(q, signal) {
   ]);
 
   const seen = new Map();
+  const labels = new Set();
   const add = (t, common) => {
     const key = t.acceptedKey || t.nubKey || t.key;
-    if (!key || seen.has(key)) return;
+    const label = `${common || ''}|${t.canonicalName || t.scientificName}`.toLowerCase();
+    const commonLabel = common ? common.toLowerCase() : null;
+    if (!key || seen.has(key) || labels.has(label) || (commonLabel && labels.has(commonLabel))) return;
+    labels.add(label);
+    if (commonLabel) labels.add(commonLabel);
     seen.set(key, {
       key,
       scientificName: t.accepted || t.canonicalName || t.scientificName,
@@ -83,7 +88,7 @@ export async function searchTaxa(q, signal) {
  * article to its GBIF taxon key (property P846).
  */
 async function searchWikipediaTaxa(q, signal) {
-  const wp = 'https://en.wikipedia.org/w/api.php?origin=*&format=json&formatversion=2&redirects=1&prop=pageprops&ppprop=wikibase_item';
+  const wp = 'https://en.wikipedia.org/w/api.php?action=query&origin=*&format=json&formatversion=2&redirects=1&prop=pageprops&ppprop=wikibase_item';
   const [prefix, full] = await Promise.all([
     getJSON(`${wp}&generator=prefixsearch&gpslimit=10&gpssearch=${encodeURIComponent(q)}`, { signal }),
     getJSON(`${wp}&generator=search&gsrlimit=10&gsrsearch=${encodeURIComponent(q)}`, { signal }),
