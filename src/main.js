@@ -29,6 +29,7 @@ import {
   getWikipedia,
   countryName,
 } from './api.js';
+import { loadPapers, loadNewFossils, loadRecentlySeen, createNewsLayer, timeAgo } from './news.js';
 import { initTime, loadFossilSite, fossilRange, formatAgo, periodAt } from './time.js';
 
 Ion.defaultAccessToken = ''; // no Cesium ion services are used
@@ -152,13 +153,15 @@ const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const safeUrl = (u) => (typeof u === 'string' && /^https:\/\//i.test(u) ? u : '');
 
-function openPanel(html) {
+function openPanel(html, { news = false } = {}) {
+  if (!news) newsLayer?.clear();
   panelBody.innerHTML = html;
   panel.hidden = false;
   panel.scrollTop = 0;
 }
 $('#panel-close').addEventListener('click', () => {
   panel.hidden = true;
+  newsLayer.clear();
   clearPlaceMarker();
 });
 
@@ -497,6 +500,7 @@ function clearPlaceMarker() {
 
 viewer.screenSpaceEventHandler.setInputAction(async (click) => {
   const picked = scene.pick(click.position);
+  if (picked?.id?.news) return pickNews(picked.id);
   if (picked?.id?.fossilSite) return showFossilSite(picked.id.fossilSite, picked.id.window);
   if (time.isDeepTime()) return;
   const cart = viewer.camera.pickEllipsoid(click.position, scene.globe.ellipsoid);
@@ -668,10 +672,154 @@ async function showFossilSite(id, win) {
   );
 }
 
+// ---------- What's new ----------
+
+const newsLayer = createNewsLayer(scene);
+const news = { tab: 'paper', data: {} };
+const NEWS_TABS = {
+  paper: ['New in science', loadPapers, (p) => p.points || []],
+  fossil: ['New fossil species', loadNewFossils, (f) => [f]],
+  seen: ['Recently seen', loadRecentlySeen, (o) => [o]],
+};
+
+$('#news-btn').addEventListener('click', () => {
+  if (time.state.mode !== 'today') time.travelTo(0);
+  showNews(news.tab);
+});
+
+let newsToken = 0;
+async function showNews(tab) {
+  const token = ++newsToken;
+  news.tab = tab;
+  selectToken++;
+  placeToken++;
+  clearPlaceMarker();
+  const tabs = Object.entries(NEWS_TABS)
+    .map(([k, [label]]) => `<button type="button" class="tab ${k === tab ? 'on' : ''}" data-tab="${k}">${label}</button>`)
+    .join('');
+  const intro = {
+    paper: 'Scientific papers describing living things, newest first. Green dots mark where the described specimens were found.',
+    fossil: 'Fossil species described as new to science, added to the Paleobiology Database in the last 30 days. Orange dots mark where they were found.',
+    seen: 'Photographed observations from the last two weeks, from people all over the world. Pink dots mark where they were seen.',
+  }[tab];
+  openPanel(
+    `<div class="p-pad"><div class="rank">Updated live</div><h2>What's new</h2>
+      <div class="tabs">${tabs}</div><p class="muted small">${intro}</p>
+      <div id="news-list"><div class="loading">Loading the latest discoveries…</div></div></div>`,
+    { news: true },
+  );
+  panelBody.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => showNews(b.dataset.tab)));
+
+  const [, loader, getPoints] = NEWS_TABS[tab];
+  try {
+    if (!news.data[tab]) news.data[tab] = await loader();
+  } catch {
+    if (token === newsToken) $('#news-list').innerHTML = '<p class="muted">Could not load this feed right now. Please try again later.</p>';
+    return;
+  }
+  if (token !== newsToken) return;
+  const items = news.data[tab];
+  newsLayer.show(tab, items, getPoints);
+  const list = $('#news-list');
+  if (!items.length) {
+    list.innerHTML = '<p class="muted">Nothing new in this feed right now.</p>';
+    return;
+  }
+
+  if (tab === 'paper') {
+    list.innerHTML = items
+      .map(
+        (p, i) => `<article class="news-item" data-i="${i}">
+          <div class="news-meta">${esc(timeAgo(p.created))}${p.points.length ? ` · ${p.points.length} specimen${p.points.length > 1 ? 's' : ''} on the map` : ''}</div>
+          <h4>${esc(p.title)}</h4>
+          ${p.taxa.length ? `<div class="fossil-list">${p.taxa.map((t) => `<button type="button" class="taxon-link" data-name="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
+          <div class="news-actions">
+            ${p.points.length ? `<button type="button" class="mini-btn" data-fly="${i}">Show on globe</button>` : ''}
+            ${p.doi ? `<a class="more" href="https://doi.org/${esc(p.doi.replace(/^doi:/, ''))}" target="_blank" rel="noopener">Read the paper →</a>` : ''}
+          </div>
+        </article>`,
+      )
+      .join('');
+    list.querySelectorAll('[data-fly]').forEach((b) =>
+      b.addEventListener('click', () => flyToPoint(items[+b.dataset.fly].points[0], 4_000_000)),
+    );
+  } else if (tab === 'fossil') {
+    list.innerHTML = items
+      .map(
+        (f, i) => `<article class="news-item clickable" data-i="${i}">
+          <div class="news-meta">${esc(f.group)}${f.interval ? ' · ' + esc(f.interval) : ''} · ${esc(formatAgo(f.ma * 1e6))}</div>
+          <h4><i>${esc(f.name)}</i></h4>
+          <div class="muted small">${esc(f.collName || '')}</div>
+        </article>`,
+      )
+      .join('');
+    list.querySelectorAll('.news-item').forEach((el) =>
+      el.addEventListener('click', () => {
+        const f = items[+el.dataset.i];
+        flyToPoint(f, 3_000_000);
+        showFossilSite(f.coll, null);
+      }),
+    );
+  } else {
+    list.innerHTML = `<div class="seen-grid">${items
+      .map(
+        (o, i) => `<button type="button" class="seen" data-i="${i}" title="${esc(`${o.sci} · ${o.country || ''} · ${o.date} · © ${o.by}`)}">
+          <img loading="lazy" src="${esc(o.src)}" alt="" onerror="this.closest('.seen').remove()" />
+          <span>${esc(o.name)}</span></button>`,
+      )
+      .join('')}</div>`;
+    list.querySelectorAll('.seen').forEach((el) =>
+      el.addEventListener('click', () => {
+        const o = items[+el.dataset.i];
+        input.value = o.name;
+        selectTaxon(o.taxonKey);
+      }),
+    );
+  }
+  list.querySelectorAll('.taxon-link').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const hits = await searchTaxa(b.dataset.name).catch(() => []);
+      const hit = hits.find((h) => h.canonicalName?.toLowerCase() === b.dataset.name.toLowerCase()) || hits[0];
+      if (hit) {
+        input.value = hit.common || hit.canonicalName;
+        selectTaxon(hit.key);
+      }
+    }),
+  );
+}
+
+function pickNews({ news: kind, index }) {
+  if (kind === 'fossil') {
+    const f = news.data.fossil[index];
+    return showFossilSite(f.coll, null);
+  }
+  if (kind === 'seen') {
+    const o = news.data.seen[index];
+    input.value = o.name;
+    return selectTaxon(o.taxonKey);
+  }
+  const el = panelBody.querySelector(`.news-item[data-i="${index}"]`);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+  }
+}
+
+function flyToPoint(p, height) {
+  if (!p) return;
+  const shift = panel.hidden ? 0 : Math.min(30, (height / 111_000) * 0.3);
+  viewer.camera.flyTo({ destination: Cartesian3.fromDegrees(p.lon + shift, p.lat, height), duration: 2 });
+}
+
 // ---------- Deep links ----------
 
 const m = location.hash.match(/taxon=(\d+)/);
-if (m) {
+if (location.hash === '#new') {
+  spinning = false;
+  showNews('paper');
+} else if (m) {
   spinning = false;
   selectTaxon(+m[1]);
 }
