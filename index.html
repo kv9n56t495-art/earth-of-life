@@ -45,10 +45,31 @@
     <button id="clear-layer" type="button" title="Show all life again">Show all life ✕</button>
   </div>
 
-  <div id="views" class="views" role="group" aria-label="Map view">
-    <button type="button" data-view="clear" class="on" title="Cloud-free satellite picture">Clear</button>
-    <button type="button" data-view="yesterday">Yesterday</button>
-    <button type="button" data-view="night" title="City lights at night (NASA Black Marble)">Night</button>
+  <div id="layers" class="layers">
+    <button id="layers-btn" type="button" class="ghost-btn layers-btn" aria-expanded="false">◧ Layers</button>
+    <div id="layers-card" class="layers-card" hidden>
+      <h4>Map</h4>
+      <div id="views" class="seg" role="group" aria-label="Map view">
+        <button type="button" data-view="clear" class="on" title="Cloud-free satellite picture">Clear</button>
+        <button type="button" data-view="yesterday">Yesterday</button>
+        <button type="button" data-view="night" title="City lights at night (NASA Black Marble)">Night</button>
+      </div>
+      <h4>Where life was recorded</h4>
+      <div id="life-group" class="seg wrap" role="group" aria-label="Which life to show">
+        <button type="button" data-group="all" class="on">All life</button>
+        <button type="button" data-group="1">Animals</button>
+        <button type="button" data-group="6">Plants</button>
+        <button type="button" data-group="5">Fungi</button>
+        <button type="button" data-group="off">Off</button>
+      </div>
+      <h4>Style</h4>
+      <div id="life-style" class="seg" role="group" aria-label="Style">
+        <button type="button" data-style="dots" class="on">Dots</button>
+        <button type="button" data-style="grid">Grid</button>
+        <button type="button" data-style="heat">Heat</button>
+      </div>
+      <p class="muted small">When you pick a species, the map shows that species instead.</p>
+    </div>
   </div>
 
   <div id="intro" class="intro" hidden>

@@ -89,7 +89,8 @@ function applyBase() {
   // Let clouds and city lights show through the cloud of all-life records.
   if (lifeLayer && !activeTaxon && !yearRange) lifeLayer.alpha = baseView === 'clear' ? 0.8 : 0.45;
   document.querySelectorAll('#views button').forEach((b) => b.classList.toggle('on', b.dataset.view === baseView));
-  document.querySelector('#views').hidden = !baseVisible;
+  document.querySelector('#layers').hidden = !baseVisible;
+  if (!baseVisible) document.querySelector('#layers-card').hidden = true;
 }
 document.querySelectorAll('#views button').forEach((b) =>
   b.addEventListener('click', () => {
@@ -134,6 +135,14 @@ let activeTaxon = null;
 let activeTaxonName = null;
 let yearRange = null; // [from, to] while travelling through recorded history
 let lifeVisible = true;
+let lifeGroup = 'all'; // 'all', 'off' or a kingdom key: 1 animals, 6 plants, 5 fungi
+let lifeStyle = 'dots';
+
+const LIFE_STYLES = {
+  dots: { style: 'purpleYellow.point' },
+  grid: { style: 'purpleYellow-noborder.poly', bin: 'square', squareSize: '32' },
+  heat: { style: 'orangeHeat.point' },
+};
 
 function setLifeLayer(taxonKey) {
   // Point styles keep the satellite image visible between records.
@@ -141,9 +150,10 @@ function setLifeLayer(taxonKey) {
   const params = new URLSearchParams(
     taxonKey
       ? { srs: 'EPSG:3857', style: 'classic-noborder.poly', bin: 'hex', hexPerTile: '110' }
-      : { srs: 'EPSG:3857', style: 'purpleYellow.point' },
+      : { srs: 'EPSG:3857', ...LIFE_STYLES[lifeStyle] },
   );
-  if (taxonKey) params.set('taxonKey', taxonKey);
+  const filterKey = taxonKey || (/^\d+$/.test(lifeGroup) ? lifeGroup : null);
+  if (filterKey) params.set('taxonKey', filterKey);
   if (yearRange) params.set('year', yearRange.join(','));
   const provider = new UrlTemplateImageryProvider({
     url: `${GBIF_MAPS}/{z}/{x}/{y}@1x.png?${params}`,
@@ -153,8 +163,8 @@ function setLifeLayer(taxonKey) {
     credit: new Credit('Observations © GBIF.org'),
   });
   const next = viewer.imageryLayers.addImageryProvider(provider);
-  next.alpha = taxonKey || yearRange ? 1 : baseView === 'clear' ? 0.8 : 0.45;
-  next.show = lifeVisible;
+  next.alpha = taxonKey || yearRange ? 1 : (baseView === 'clear' ? 0.8 : 0.45) * (lifeStyle === 'grid' ? 0.75 : 1);
+  next.show = lifeVisible && (taxonKey || lifeGroup !== 'off');
   viewer.imageryLayers.raiseToTop(next);
   if (lifeLayer) viewer.imageryLayers.remove(lifeLayer, true);
   lifeLayer = next;
@@ -169,7 +179,7 @@ const time = initTime(viewer, {
   },
   setLifeVisible(v) {
     lifeVisible = v;
-    if (lifeLayer) lifeLayer.show = v;
+    if (lifeLayer) lifeLayer.show = v && (activeTaxon || lifeGroup !== 'off');
   },
   setSatelliteVisible(v) {
     baseVisible = v;
@@ -183,6 +193,45 @@ const time = initTime(viewer, {
     }
   },
 });
+
+// ---------- Layers menu ----------
+
+const layersBtn = document.querySelector('#layers-btn');
+const layersCard = document.querySelector('#layers-card');
+layersBtn.addEventListener('click', () => {
+  layersCard.hidden = !layersCard.hidden;
+  layersBtn.setAttribute('aria-expanded', String(!layersCard.hidden));
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#layers')) layersCard.hidden = true;
+});
+function markOn(sel, attr, val) {
+  document.querySelectorAll(`${sel} button`).forEach((b) => b.classList.toggle('on', b.dataset[attr] === String(val)));
+}
+document.querySelectorAll('#life-group button').forEach((b) =>
+  b.addEventListener('click', () => {
+    lifeGroup = b.dataset.group;
+    markOn('#life-group', 'group', lifeGroup);
+    setLifeLayer(activeTaxon);
+    updateLegend();
+  }),
+);
+document.querySelectorAll('#life-style button').forEach((b) =>
+  b.addEventListener('click', () => {
+    lifeStyle = b.dataset.style;
+    markOn('#life-style', 'style', lifeStyle);
+    if (lifeGroup === 'off') {
+      lifeGroup = 'all';
+      markOn('#life-group', 'group', 'all');
+    }
+    setLifeLayer(activeTaxon);
+    updateLegend();
+  }),
+);
+function updateLegend() {
+  const bar = document.querySelector('.legend-bar');
+  if (bar) bar.style.background = lifeStyle === 'heat' ? 'linear-gradient(90deg, #7a2a00, #e8590c, #ffb347, #fff3b0)' : '';
+}
 
 // ---------- UI helpers ----------
 
