@@ -13,13 +13,15 @@ An interactive 3D globe of life on Earth, built only from real, open scientific 
 ## Roadmap
 
 1. ✅ The living Earth today, with species search
-2. Time slider back to the formation of Earth (historical records, fossils from the Paleobiology Database, moving continents)
-3. Daily "newly discovered" updates
+2. ✅ Time slider back to the formation of Earth (historical records, fossils from the Paleobiology Database, moving continents)
+3. ✅ "What's new": new species papers (Plazi), new fossil species, recent sightings, plus nightly fossil data rebuilds
 4. Polish: oceans, atmosphere, mobile
 
 ## Data and credits
 
 - Occurrences, taxonomy and Red List categories: GBIF.org
+- Fossils: Paleobiology Database; ancient continents: GPlates Web Service (Merdith et al. 2021)
+- New species papers: Plazi via GBIF
 - Descriptions and pictures: Wikipedia
 - Satellite imagery: Esri, Maxar, Earthstar Geographics, GIS user community
 - 3D engine: [CesiumJS](https://cesium.com/platform/cesiumjs/)
