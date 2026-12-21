@@ -86,6 +86,8 @@ function applyBase() {
   yesterdayLayer.show = baseVisible && baseView === 'yesterday';
   nightLayer.show = baseVisible && baseView === 'night';
   if (fallbackLayer) fallbackLayer.show = baseVisible;
+  // Let clouds and city lights show through the cloud of all-life records.
+  if (lifeLayer && !activeTaxon && !yearRange) lifeLayer.alpha = baseView === 'clear' ? 0.8 : 0.45;
   document.querySelectorAll('#views button').forEach((b) => b.classList.toggle('on', b.dataset.view === baseView));
   document.querySelector('#views').hidden = !baseVisible;
 }
@@ -151,7 +153,7 @@ function setLifeLayer(taxonKey) {
     credit: new Credit('Observations © GBIF.org'),
   });
   const next = viewer.imageryLayers.addImageryProvider(provider);
-  next.alpha = taxonKey || yearRange ? 1 : 0.8;
+  next.alpha = taxonKey || yearRange ? 1 : baseView === 'clear' ? 0.8 : 0.45;
   next.show = lifeVisible;
   viewer.imageryLayers.raiseToTop(next);
   if (lifeLayer) viewer.imageryLayers.remove(lifeLayer, true);
