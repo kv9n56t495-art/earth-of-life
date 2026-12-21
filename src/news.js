@@ -66,7 +66,7 @@ export async function loadNewFossils() {
     seen.set(name, {
       name,
       label: o.identified_name,
-      group: o.class || o.phylum || '',
+      group: [o.class, o.phylum].find((x) => x && !/NO_.*SPECIFIED/.test(x)) || '',
       interval: [o.early_interval, o.late_interval].filter(Boolean).join(' – '),
       ma: (+o.max_ma + +o.min_ma) / 2,
       lon: +o.lng,
@@ -78,29 +78,42 @@ export async function loadNewFossils() {
   return [...seen.values()].filter((f) => Number.isFinite(f.lon) && Number.isFinite(f.lat)).slice(0, 60);
 }
 
+// One query per major group, so the feed is not dominated by one survey or one country.
+const GROUPS = [212, 359, 216, 6, 5, 358, 131, 204, 367, 225]; // birds, mammals, insects, plants, fungi, reptiles, amphibians, fish, spiders, snails
+
 export async function loadRecentlySeen() {
-  const r = await json(
-    `${GBIF}/occurrence/search?eventDate=${isoDaysAgo(14)},${isoDaysAgo(0)}&hasCoordinate=true&hasGeospatialIssue=false&mediaType=StillImage&limit=120`,
+  const base = `${GBIF}/occurrence/search?eventDate=${isoDaysAgo(14)},${isoDaysAgo(0)}&hasCoordinate=true&hasGeospatialIssue=false&mediaType=StillImage&limit=25`;
+  const batches = await Promise.all(
+    GROUPS.map((k) =>
+      json(`${base}&taxonKey=${k}&offset=${Math.floor(Math.random() * 200)}`)
+        .then((r) => (r.results?.length ? r.results : json(`${base}&taxonKey=${k}`).then((x) => x.results || [])))
+        .catch(() => []),
+    ),
   );
   const out = [];
   const species = new Set();
-  for (const o of r.results || []) {
-    const img = (o.media || []).find((m) => m.type === 'StillImage' && /^https:/.test(m.identifier || ''));
-    if (!img || !o.speciesKey || species.has(o.speciesKey)) continue;
-    species.add(o.speciesKey);
-    out.push({
-      lon: o.decimalLongitude,
-      lat: o.decimalLatitude,
-      name: o.vernacularName || o.species,
-      sci: o.species,
-      taxonKey: o.speciesKey,
-      date: o.eventDate?.slice(0, 10),
-      country: o.country,
-      src: img.identifier.replace(/\/original\.(jpe?g|png)$/i, '/medium.$1'),
-      by: img.rightsHolder || img.creator || o.recordedBy || '',
-      link: `https://www.gbif.org/occurrence/${o.key}`,
-    });
-    if (out.length >= 48) break;
+  const perGroup = batches.map((list) => list.slice());
+  // Take one record from each group in turn.
+  for (let round = 0; round < 25 && out.length < 48; round++) {
+    for (const list of perGroup) {
+      const o = list[round];
+      if (!o) continue;
+      const img = (o.media || []).find((m) => m.type === 'StillImage' && /^https:/.test(m.identifier || ''));
+      if (!img || !o.speciesKey || species.has(o.speciesKey)) continue;
+      species.add(o.speciesKey);
+      out.push({
+        lon: o.decimalLongitude,
+        lat: o.decimalLatitude,
+        name: o.vernacularName || o.species,
+        sci: o.species,
+        taxonKey: o.speciesKey,
+        date: o.eventDate?.slice(0, 10),
+        country: o.country,
+        src: img.identifier.replace(/\/original\.(jpe?g|png)$/i, '/medium.$1'),
+        by: img.rightsHolder || img.creator || o.recordedBy || '',
+        link: `https://www.gbif.org/occurrence/${o.key}`,
+      });
+    }
   }
   return out;
 }
