@@ -59,6 +59,44 @@ const viewer = new Viewer('globe', {
 });
 
 // Offline fallback texture shipped with Cesium, underneath the satellite layer.
+// Extra views of today's Earth from NASA GIBS: yesterday's satellite pass (real clouds) and city lights.
+const gibsDay = new Date(Date.now() - (new Date().getUTCHours() < 14 ? 2 : 1) * 864e5).toISOString().slice(0, 10);
+const yesterdayLayer = new ImageryLayer(
+  new UrlTemplateImageryProvider({
+    url: `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${gibsDay}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`,
+    maximumLevel: 9,
+    credit: new Credit(`NASA GIBS, VIIRS NOAA-20, ${gibsDay}`),
+  }),
+  { show: false },
+);
+const nightLayer = new ImageryLayer(
+  new UrlTemplateImageryProvider({
+    url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png',
+    maximumLevel: 8,
+    credit: new Credit('NASA Black Marble'),
+  }),
+  { show: false },
+);
+viewer.imageryLayers.add(yesterdayLayer);
+viewer.imageryLayers.add(nightLayer);
+let baseView = 'clear';
+let baseVisible = true;
+function applyBase() {
+  satelliteLayer.show = baseVisible;
+  yesterdayLayer.show = baseVisible && baseView === 'yesterday';
+  nightLayer.show = baseVisible && baseView === 'night';
+  if (fallbackLayer) fallbackLayer.show = baseVisible;
+  document.querySelectorAll('#views button').forEach((b) => b.classList.toggle('on', b.dataset.view === baseView));
+  document.querySelector('#views').hidden = !baseVisible;
+}
+document.querySelectorAll('#views button').forEach((b) =>
+  b.addEventListener('click', () => {
+    baseView = b.dataset.view;
+    applyBase();
+  }),
+);
+document.querySelector('#views [data-view="yesterday"]').title = `Satellite picture of ${gibsDay}, with that day's clouds and snow`;
+
 let fallbackLayer = null;
 TileMapServiceImageryProvider.fromUrl(buildModuleUrl('Assets/Textures/NaturalEarthII')).then((p) => {
   fallbackLayer = viewer.imageryLayers.addImageryProvider(p, 0);
@@ -115,6 +153,7 @@ function setLifeLayer(taxonKey) {
   const next = viewer.imageryLayers.addImageryProvider(provider);
   next.alpha = taxonKey || yearRange ? 1 : 0.8;
   next.show = lifeVisible;
+  viewer.imageryLayers.raiseToTop(next);
   if (lifeLayer) viewer.imageryLayers.remove(lifeLayer, true);
   lifeLayer = next;
 }
@@ -131,8 +170,8 @@ const time = initTime(viewer, {
     if (lifeLayer) lifeLayer.show = v;
   },
   setSatelliteVisible(v) {
-    satelliteLayer.show = v;
-    if (fallbackLayer) fallbackLayer.show = v;
+    baseVisible = v;
+    applyBase();
   },
   getTaxonName: () => activeTaxonName,
   onModeChange() {
@@ -811,6 +850,17 @@ function flyToPoint(p, height) {
   if (!p) return;
   const shift = panel.hidden ? 0 : Math.min(30, (height / 111_000) * 0.3);
   viewer.camera.flyTo({ destination: Cartesian3.fromDegrees(p.lon + shift, p.lat, height), duration: 2 });
+}
+
+// ---------- First visit ----------
+
+if (!localStorage.getItem('eol-intro-seen') && !location.hash) {
+  const intro = $('#intro');
+  intro.hidden = false;
+  $('#intro-go').addEventListener('click', () => {
+    intro.hidden = true;
+    localStorage.setItem('eol-intro-seen', '1');
+  });
 }
 
 // ---------- Deep links ----------

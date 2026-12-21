@@ -4,7 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Earth of Life – an interactive globe of all life on Earth</title>
-  <meta name="description" content="Explore where life on Earth lives, using billions of real observations from open scientific databases." />
+  <meta name="description" content="An interactive 3D globe of all life on Earth, past and present: billions of real observations, fossils on ancient continents and new discoveries every day." />
+  <meta property="og:title" content="Earth of Life" />
+  <meta property="og:description" content="An interactive 3D globe of all life on Earth, past and present, built from real scientific data." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://kv9n56t495-art.github.io/earth-of-life/" />
+  <meta property="og:image" content="https://kv9n56t495-art.github.io/earth-of-life/og-image.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#05080f" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌍</text></svg>" />
 </head>
 <body>
@@ -36,6 +43,26 @@
     <span class="dot"></span>
     <span id="active-layer-name"></span>
     <button id="clear-layer" type="button" title="Show all life again">Show all life ✕</button>
+  </div>
+
+  <div id="views" class="views" role="group" aria-label="Map view">
+    <button type="button" data-view="clear" class="on" title="Cloud-free satellite picture">Clear</button>
+    <button type="button" data-view="yesterday">Yesterday</button>
+    <button type="button" data-view="night" title="City lights at night (NASA Black Marble)">Night</button>
+  </div>
+
+  <div id="intro" class="intro" hidden>
+    <div class="intro-card">
+      <h2>Explore all life on Earth</h2>
+      <ol>
+        <li><b>Search</b> any animal, plant or fungus to see where it lives.</li>
+        <li><b>Click</b> anywhere on the globe to see what has been found there.</li>
+        <li><b>Drag the time slider</b> back through fossils to the birth of our planet.</li>
+        <li>Open <b>What's new</b> for discoveries from the last days.</li>
+      </ol>
+      <p class="muted small">Everything you see comes from real scientific databases.</p>
+      <button id="intro-go" type="button" class="travel-btn">Start exploring</button>
+    </div>
   </div>
 
   <aside id="panel" class="panel" hidden>
