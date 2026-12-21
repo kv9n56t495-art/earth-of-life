@@ -65,6 +65,7 @@ TileMapServiceImageryProvider.fromUrl(buildModuleUrl('Assets/Textures/NaturalEar
 });
 
 const scene = viewer.scene;
+window.earthOfLife = { viewer }; // handy for debugging in the browser console
 scene.globe.enableLighting = false;
 scene.globe.showGroundAtmosphere = true;
 scene.skyAtmosphere.show = true;
