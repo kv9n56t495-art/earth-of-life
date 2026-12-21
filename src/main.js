@@ -141,7 +141,7 @@ let lifeStyle = 'dots';
 const LIFE_STYLES = {
   dots: { style: 'purpleYellow.point' },
   grid: { style: 'purpleYellow-noborder.poly', bin: 'square', squareSize: '32' },
-  heat: { style: 'orangeHeat.point' },
+  heat: { style: 'fire.point' },
 };
 
 function setLifeLayer(taxonKey) {
